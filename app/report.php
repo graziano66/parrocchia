@@ -24,6 +24,12 @@ function colonne_report(array $colonne): array
 function csv_campo(string $v): string
 {
     $t = str_replace(["\r", "\n"], ' ', $v);
+    // Un testo che inizia con = + - @ (o tab) Excel lo esegue come formula:
+    // un apostrofo davanti lo fa restare testo. Gli importi negativi
+    // ("-1.234,50") restano numeri.
+    if ($t !== '' && strpbrk($t[0], "=+-@\t") !== false && !preg_match('/^-?[0-9.,]+$/', $t)) {
+        $t = "'" . $t;
+    }
     if (strpbrk($t, ';"') !== false) {
         return '"' . str_replace('"', '""', $t) . '"';
     }
@@ -77,7 +83,7 @@ function report_stampa(array $r)
     echo '<!doctype html><html lang="it"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         '<title>', h($r['file']), '</title>',
-        '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap">',
+        '<link rel="stylesheet" href="', h(asset('vendor/roboto/roboto.css')), '">',
         '<link rel="stylesheet" href="', h(asset('stampa.css')), '"></head><body>';
 
     echo '<div class="comandi"><span class="comandi-titolo">', h($r['titolo']), '</span>',

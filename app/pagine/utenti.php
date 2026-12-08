@@ -15,14 +15,15 @@ gestisci_post([
         if ($id === 0 && $password === '') {
             throw new ApiErrore("La password e' obbligatoria.");
         }
-        if ($password !== '' && mb_strlen($password) < 4) {
-            throw new ApiErrore('La password deve avere almeno 4 caratteri.');
+        if ($password !== '' && mb_strlen($password) < PASSWORD_MIN) {
+            throw new ApiErrore('La password deve avere almeno ' . PASSWORD_MIN . ' caratteri.');
         }
+        $ruolo = isset($_POST['ruolo']) ? (string)$_POST['ruolo'] : null;
         if ($id > 0) {
             // Campo vuoto = password invariata.
-            azione('utenti.aggiorna', ['id' => $id, 'idSocieta' => $idSocieta, 'nome' => $nome, 'nuovaPassword' => $password]);
+            azione('utenti.aggiorna', ['id' => $id, 'idSocieta' => $idSocieta, 'nome' => $nome, 'nuovaPassword' => $password, 'ruolo' => $ruolo]);
         } else {
-            azione('utenti.inserisci', ['idSocieta' => $idSocieta, 'nome' => $nome, 'password' => $password]);
+            azione('utenti.inserisci', ['idSocieta' => $idSocieta, 'nome' => $nome, 'password' => $password, 'ruolo' => $ruolo]);
         }
         return 'Utente salvato.';
     },
@@ -33,6 +34,10 @@ gestisci_post([
         }
         azione('utenti.elimina', ['id' => $id]);
         return 'Utente eliminato.';
+    },
+    'cifra' => function () {
+        $n = (int)azione('utenti.cifraPasswordInChiaro');
+        return $n === 0 ? 'Nessuna password in chiaro da cifrare.' : "Cifrate $n password.";
     },
 ]);
 
@@ -47,9 +52,19 @@ try {
     $errore = messaggio_errore($e);
 }
 
-$cifrata = function ($u) {
-    return password_e_cifrata((string)$u['PASSWORD']);
-};
+$conRuoli = false;
+try {
+    $conRuoli = ctx()->colonnaEsiste('utenti', 'RUOLO');
+} catch (Throwable $e) {
+    $conRuoli = false;
+}
+$inChiaro = count(array_filter($righe, function ($u) {
+    return $u['STATO_PASSWORD'] === 'in chiaro';
+}));
+$vuote = array_values(array_filter($righe, function ($u) {
+    return $u['STATO_PASSWORD'] === 'vuota';
+}));
+
 $colonne = [
     colonna('ID', function ($u) {
         return (string)$u['ID'];
@@ -60,23 +75,32 @@ $colonne = [
         return (string)$u['NOME'];
     }, ['chiave' => function ($u) {
         return (string)$u['NOME'];
-    }, 'larghezza' => '30%']),
+    }, 'larghezza' => '25%']),
     colonna("Societa'", function ($u) {
         return (string)$u['SOCIETA'];
     }, ['chiave' => function ($u) {
         return (string)$u['SOCIETA'];
     }]),
-    colonna('Password', function ($u) use ($cifrata) {
-        return $cifrata($u) ? 'cifrata' : 'in chiaro';
+    colonna('Ruolo', function ($u) {
+        return RUOLI[(string)$u['RUOLO']] ?? (string)$u['RUOLO'];
+    }, ['chiave' => function ($u) {
+        return (string)$u['RUOLO'];
+    }, 'larghezza' => '150px']),
+    colonna('Password', function ($u) {
+        return (string)$u['STATO_PASSWORD'];
     }, [
-        'chiave' => function ($u) use ($cifrata) {
-            return $cifrata($u) ? '1' : '0';
+        'chiave' => function ($u) {
+            return (string)$u['STATO_PASSWORD'];
         },
         'larghezza' => '150px',
-        'html' => function ($u) use ($cifrata) {
-            return $cifrata($u)
-                ? '<span class="con-icona"><i class="icona-piccola primary-text">lock</i>cifrata</span>'
-                : '<span class="con-icona"><i class="icona-piccola testo-errore">lock_open</i>da convertire</span>';
+        'html' => function ($u) {
+            switch ($u['STATO_PASSWORD']) {
+                case 'cifrata':
+                    return '<span class="con-icona"><i class="icona-piccola primary-text">lock</i>cifrata</span>';
+                case 'vuota':
+                    return '<span class="con-icona"><i class="icona-piccola testo-errore">warning</i>nessuna</span>';
+            }
+            return '<span class="con-icona"><i class="icona-piccola testo-errore">lock_open</i>in chiaro</span>';
         },
     ]),
 ];
@@ -85,7 +109,18 @@ pagina_inizio('Utenti', 'utenti');
 $nuovo = $societa
     ? '<button type="button" data-apri="dlg-utente" data-modo="nuovo"><i>person_add</i><span>Nuovo utente</span></button>'
     : '<button type="button" data-avviso="Creare prima almeno una societa\'."><i>person_add</i><span>Nuovo utente</span></button>';
-echo barra('Utenti', count($righe) . " utenti abilitati all'accesso", pulsante_aggiorna() . $nuovo);
+$cifra = $inChiaro > 0
+    ? '<form method="post" class="form-inline" data-conferma="Cifrare le ' . $inChiaro . ' password ancora in chiaro? Gli utenti continueranno ad accedere con la stessa password." data-conferma-ok="Cifra">'
+        . csrf_campo() . '<input type="hidden" name="azione" value="cifra">'
+        . '<button type="submit" class="border"><i>lock</i><span>Cifra password in chiaro</span></button></form>'
+    : '';
+echo barra('Utenti', count($righe) . " utenti abilitati all'accesso", pulsante_aggiorna() . $cifra . $nuovo);
+if ($vuote) {
+    echo '<div class="pagina-testo">', avviso_errore(
+        'Utenti senza password (chiunque conosca il nome puo\' entrare): '
+        . implode(', ', array_column($vuote, 'NOME')) . '. Impostare una password con "Modifica".'
+    ), '</div>';
+}
 
 if ($errore !== null) {
     echo '<div class="pagina-testo">', avviso_errore($errore), '</div>';
@@ -101,6 +136,7 @@ if ($errore !== null) {
                     'id' => (int)$u['ID'],
                     'nome' => (string)$u['NOME'],
                     'idSocieta' => (int)$u['IDSOCIETA'],
+                    'ruolo' => (string)$u['RUOLO'],
                     'password' => '',
                     '_titolo' => 'Modifica utente',
                 ], JSON_UNESCAPED_UNICODE),
@@ -128,8 +164,11 @@ echo '<dialog id="dlg-utente" class="dlg dlg-medio" data-titolo-nuovo="Nuovo ute
     '<div class="field label border con-aiuto"><input type="password" name="password" placeholder=" " maxlength="60"',
     ' autocomplete="new-password" data-password-utente>',
     '<label data-etichetta-nuovo="Password" data-etichetta-modifica="Nuova password (vuoto = invariata)">Password</label></div>',
-    '<div class="aiuto">La password viene salvata cifrata (SHA-256 con salt) e non e\' piu\' leggibile: si puo\' solo reimpostare.</div>',
+    '<div class="aiuto">Almeno ', PASSWORD_MIN, ' caratteri. Viene salvata cifrata e non e\' piu\' leggibile: si puo\' solo reimpostare.</div>',
     campo_select('idSocieta', "Societa'", $opzSocieta, array_key_first($opzSocieta) ?? ''),
+    $conRuoli
+        ? campo_select('ruolo', 'Ruolo', RUOLI, 'utente')
+        : '<div class="aiuto">Per scegliere il ruolo (amministratore, utente, sola lettura) aggiornare il database da Impostazioni.</div>',
     '<div class="dlg-azioni"><button type="button" class="testo" data-chiudi>Annulla</button>',
     '<button type="submit">Salva</button></div></form></dialog>';
 

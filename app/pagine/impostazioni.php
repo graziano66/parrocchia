@@ -3,7 +3,40 @@
 
 declare(strict_types=1);
 
+// --- backup: file SQL da scaricare -------------------------------------------------
+if (isset($_GET['backup'])) {
+    if (!amministratore()) {
+        flash("Il backup e' riservato all'amministratore.", true);
+        vai(url('impostazioni'));
+    }
+    $nome = 'backup_' . preg_replace('/[^A-Za-z0-9_]+/', '_', (string)(ctx()->config['db']['database'] ?? 'parrocchia'))
+        . '_' . date('Y-m-d_Hi') . '.sql';
+    @set_time_limit(300);
+    header('Content-Type: application/sql; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $nome . '"');
+    header('Cache-Control: no-store');
+    try {
+        backup_scrivi(ctx());
+        registro_scrivi(ctx(), 'sistema.backup');
+    } catch (Throwable $e) {
+        echo "\n-- ERRORE: backup incompleto: ", str_replace(["\r", "\n"], ' ', messaggio_errore($e)), "\n";
+    }
+    exit;
+}
+
 gestisci_post([
+    'aggiorna_db' => function () {
+        $n = (int)azione('sistema.aggiornaDatabase');
+        return $n === 0 ? "Il database e' gia' aggiornato." : "Database aggiornato ($n modifiche).";
+    },
+    'chiudi' => function () {
+        azione('esercizio.chiudi', ['anno' => anno_corrente()]);
+        return 'Esercizio ' . anno_corrente() . " chiuso: non si puo' piu' modificare finche' non viene riaperto.";
+    },
+    'riapri' => function () {
+        azione('esercizio.riapri', ['anno' => anno_corrente()]);
+        return 'Esercizio ' . anno_corrente() . ' riaperto.';
+    },
     'esercizio' => function () {
         $anno = (int)($_POST['anno'] ?? 0);
         if (!in_array($anno, array_map('intval', azione('esercizio.anni')), true)) {
@@ -37,10 +70,13 @@ gestisci_post([
 ]);
 
 $errore = null;
-$anni = $tabelle = [];
+$anni = $tabelle = $mancanti = [];
+$chiuso = false;
 try {
     $anni = array_map('intval', azione('esercizio.anni'));
     $tabelle = azione('esercizio.tabelle');
+    $mancanti = azione('sistema.aggiornamentiMancanti');
+    $chiuso = (bool)azione('esercizio.chiuso');
 } catch (Throwable $e) {
     controlla_sessione_scaduta($e);
     $errore = messaggio_errore($e);
@@ -78,6 +114,49 @@ echo '<h6 class="sezione-titolo">Esercizio contabile</h6><article class="scheda-
     '<form method="post" class="form-inline">', csrf_campo(), '<input type="hidden" name="azione" value="ricalcola">',
     '<button type="submit" class="border"><i>calculate</i><span>Ricalcola totali capitoli</span></button></form>',
     '</article>';
+
+// --- chiusura dell'esercizio ---------------------------------------------------------
+echo '<article class="scheda-riga"><div class="voce-info"><i class="', $chiuso ? 'testo-errore' : 'primary-text', '">',
+    $chiuso ? 'lock' : 'lock_open', '</i><div><div>Esercizio ', anno_corrente(), ': ', $chiuso ? 'chiuso' : 'aperto', '</div>',
+    '<div class="tenue">', $chiuso
+        ? "Movimenti, conti, centri di costo e saldi non si possono modificare."
+        : "Chiudendolo, nessuno potra' piu' modificarne i dati finche' l'amministratore non lo riapre.",
+    '</div></div></div>';
+if (amministratore()) {
+    $op = $chiuso ? 'riapri' : 'chiudi';
+    $msg = $chiuso
+        ? 'Riaprire l\'esercizio ' . anno_corrente() . '? Tornera\' modificabile da tutti gli utenti.'
+        : 'Chiudere l\'esercizio ' . anno_corrente() . '? Nessuno potra\' piu\' modificarlo finche\' non viene riaperto.';
+    echo '<form method="post" class="form-inline" data-conferma="', h($msg), '" data-conferma-ok="', $chiuso ? 'Riapri' : 'Chiudi', '">',
+        csrf_campo(), '<input type="hidden" name="azione" value="', $op, '">',
+        '<button type="submit" class="border"><i>', $chiuso ? 'lock_open' : 'lock', '</i><span>',
+        $chiuso ? 'Riapri esercizio' : 'Chiudi esercizio', '</span></button></form>';
+}
+echo '</article>';
+
+// --- database: aggiornamento, backup, password ------------------------------------------
+if (amministratore()) {
+    echo '<h6 class="sezione-titolo">Database</h6>';
+    if ($mancanti) {
+        echo '<article class="scheda-riga"><div class="voce-info"><i class="testo-errore">update</i><div><div>Aggiornamento del database da fare</div>',
+            '<div class="tenue">', h(implode('; ', $mancanti)), '. Non cambia i dati esistenti: aggiunge solo tabelle e colonne.</div></div></div>',
+            '<form method="post" class="form-inline" data-conferma="Aggiornare la struttura del database? Conviene scaricare prima un backup." data-conferma-ok="Aggiorna">',
+            csrf_campo(), '<input type="hidden" name="azione" value="aggiorna_db">',
+            '<button type="submit"><i>update</i><span>Aggiorna database</span></button></form></article>';
+    }
+    echo '<article class="scheda-lista">';
+    if (!$mancanti) {
+        echo '<div class="voce-info"><i class="primary-text">check_circle</i><div><div>Struttura del database aggiornata</div>',
+            '<div class="tenue">Ruoli utente, registro delle modifiche ed esercizi chiusi sono attivi.</div></div></div>';
+    }
+    echo '<a class="voce-info cliccabile" href="', h(url('impostazioni', ['backup' => 1])), '"><i>download</i><div><div>Scarica backup</div>',
+        '<div class="tenue">Copia completa del database in un file .sql, da reimportare con phpMyAdmin (Importa)</div></div></a>',
+        '<div class="voce-info"><i>key</i><div><div>Formato delle password</div><div class="tenue">',
+        password_moderne()
+            ? "Moderno (bcrypt/argon2): l'app desktop non riesce piu' a leggere le password cambiate da qui."
+            : "Compatibile con l'app desktop (SHA-256). Se l'app desktop non usa piu' questo database, mettere 'password_moderne' => true in app/config.php.",
+        '</div></div></div></article>';
+}
 
 // --- tabelle ---------------------------------------------------------------------------------
 echo '<h6 class="sezione-titolo">Tabelle del database</h6><article class="scheda-chip">';

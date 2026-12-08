@@ -32,6 +32,14 @@ return [
     // app/sessioni (protetta da .htaccess) lo evita. Vuoto = predefinita PHP.
     'cartella_sessioni' => __DIR__ . '/sessioni',
 
-    // true solo per cercare un problema: mostra gli errori PHP nella pagina.
+    // true solo per cercare un problema: mostra gli errori PHP e i messaggi
+    // completi del database nella pagina.
     'debug' => false,
+
+    // Formato delle password. false = compatibile con l'app desktop
+    // (SHA-256 con salt). true = formato moderno di PHP (bcrypt/argon2),
+    // piu' sicuro: da attivare SOLO se l'app desktop non usa piu' questo
+    // database, perche' non saprebbe leggere le password cambiate dal web.
+    // Le password vengono convertite al primo accesso di ciascun utente.
+    'password_moderne' => false,
 ];

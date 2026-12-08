@@ -239,6 +239,7 @@
         var r = e.target.closest('tr[data-doppio-clic]');
         if (!r || e.target.closest('button, a, form')) return;
         var tipo = r.getAttribute('data-doppio-clic');
+        if (tipo === 'modifica' && document.body.classList.contains('sola-lettura')) return;
         var b = tipo === 'mastrino' ? $('[data-mastrino]', r) : $('[data-modo="modifica"]', r);
         if (b) b.click();
       });
@@ -456,7 +457,7 @@
         var lab = pw.parentNode.querySelector('label');
         var nuovo = e.detail.modo !== 'modifica';
         pw.required = nuovo;
-        pw.setAttribute('data-min', '4');
+        pw.setAttribute('data-min', '8');
         pw.setAttribute('data-messaggio', "La password e' obbligatoria");
         lab.textContent = lab.getAttribute(nuovo ? 'data-etichetta-nuovo' : 'data-etichetta-modifica');
       });

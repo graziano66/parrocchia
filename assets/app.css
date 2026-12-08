@@ -589,3 +589,18 @@ form.attesa button[type=submit] { opacity: .6; pointer-events: none; }
 /* Snackbar: piu' in basso e meno larga di quella predefinita. */
 .snackbar { inset: auto auto 24px 50%; inline-size: auto; min-inline-size: 300px; max-inline-size: min(640px, 90vw); }
 .snackbar.errore { background: var(--error); color: var(--on-error); }
+
+/* Avvisi fissi in cima alla pagina (esercizio chiuso, sola lettura...). */
+.avviso-fisso {
+  display: flex; align-items: center; gap: 8px;
+  margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px;
+  background: var(--secondary-container); color: var(--on-secondary-container);
+  font-size: 0.875rem;
+}
+.avviso-fisso > i { --_size: 20px; color: inherit; }
+
+/* Utente in sola lettura: niente pulsanti per inserire, modificare, eliminare
+   (il server rifiuta comunque ogni modifica). */
+.sola-lettura [data-apri]:not([data-apri="dlg-tipi"]),
+.sola-lettura .form-riga,
+.sola-lettura .contenuto form[method="post"] button[type="submit"] { display: none !important; }
