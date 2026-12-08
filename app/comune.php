@@ -159,6 +159,8 @@ class Contesto
     private $anno;
     /** @var array<string,bool> */
     private $tabelleVerificate = [];
+    /** @var array<string,bool> */
+    private $colonne = [];
 
     public function __construct(array $config, $anno)
     {
@@ -259,10 +261,23 @@ class Contesto
         return (int)$this->sessione()['utente_id'];
     }
 
-    /** Solo l'utente con ID 1 e' amministratore (come nell'app desktop). */
+    /**
+     * Ruolo dell'utente collegato: 'admin', 'utente' o 'lettura'. Senza la
+     * colonna utenti.RUOLO (database non ancora aggiornato) vale la regola
+     * dell'app desktop: amministratore e' solo l'utente con ID 1.
+     */
+    public function ruolo(): string
+    {
+        $s = $this->sessione();
+        if (!empty($s['ruolo'])) {
+            return (string)$s['ruolo'];
+        }
+        return (int)$s['utente_id'] === 1 ? 'admin' : 'utente';
+    }
+
     public function amministratore(): bool
     {
-        return $this->utenteId() === 1;
+        return $this->ruolo() === 'admin';
     }
 
     public function richiediAmministratore()
@@ -312,6 +327,19 @@ class Contesto
         return "`$t`";
     }
 
+    public function colonnaEsiste(string $tabella, string $colonna): bool
+    {
+        $k = "$tabella.$colonna";
+        if (!isset($this->colonne[$k])) {
+            $this->colonne[$k] = (int)$this->scalare(
+                'SELECT COUNT(*) FROM information_schema.COLUMNS '
+                . 'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c',
+                ['t' => $tabella, 'c' => $colonna]
+            ) > 0;
+        }
+        return $this->colonne[$k];
+    }
+
     public function tabellaEsiste(string $nome): bool
     {
         return (int)$this->scalare(
@@ -348,27 +376,70 @@ function condizioni_periodo(Parametri $par, array &$p): array
 }
 
 // ---------------------------------------------------------------------------
-// Password: stesso formato dell'app desktop (core/password.dart)
-//     sha256$<salt esadecimale>$<hash esadecimale>
-// hash = SHA-256(salt in byte + password in UTF-8). Le password ancora in
-// chiaro sono accettate e convertite al primo accesso.
+// Password. Due formati:
+//   - quello dell'app desktop (core/password.dart), usato per default:
+//         sha256$<salt esadecimale>$<hash esadecimale>
+//     hash = SHA-256(salt in byte + password in UTF-8);
+//   - quello moderno di PHP (password_hash, bcrypt/argon2), molto piu'
+//     resistente ai tentativi a raffica se il database venisse rubato. Si
+//     attiva con 'password_moderne' => true in config.php SOLO quando l'app
+//     desktop non usa piu' questo database: lei non saprebbe leggerlo.
+// Le password ancora in chiaro sono accettate e convertite al primo accesso
+// (o tutte insieme dalla pagina Utenti).
 // ---------------------------------------------------------------------------
 
-function password_e_cifrata(string $memorizzata): bool
+/** Lunghezza minima delle nuove password. */
+const PASSWORD_MIN = 8;
+
+function password_moderne(): bool
+{
+    return !empty($GLOBALS['CONFIG']['password_moderne']);
+}
+
+function password_e_moderna(string $memorizzata): bool
+{
+    $info = password_get_info($memorizzata);
+    return !empty($info['algo']);
+}
+
+function password_e_sha256(string $memorizzata): bool
 {
     return strpos($memorizzata, 'sha256$') === 0
         && count(explode('$', $memorizzata)) === 3;
 }
 
+function password_e_cifrata(string $memorizzata): bool
+{
+    return password_e_sha256($memorizzata) || password_e_moderna($memorizzata);
+}
+
 function password_cifra(string $password): string
 {
+    if (password_moderne()) {
+        return password_hash($password, PASSWORD_DEFAULT);
+    }
     $salt = random_bytes(16);
     return 'sha256$' . bin2hex($salt) . '$' . hash('sha256', $salt . $password);
 }
 
-function password_verifica(string $password, string $memorizzata): bool
+/** La password memorizzata va riscritta nel formato in uso? */
+function password_da_aggiornare(string $memorizzata): bool
 {
     if (!password_e_cifrata($memorizzata)) {
+        return true;
+    }
+    if (password_moderne()) {
+        return !password_e_moderna($memorizzata) || password_needs_rehash($memorizzata, PASSWORD_DEFAULT);
+    }
+    return false;
+}
+
+function password_verifica(string $password, string $memorizzata): bool
+{
+    if (password_e_moderna($memorizzata)) {
+        return password_verify($password, $memorizzata);
+    }
+    if (!password_e_sha256($memorizzata)) {
         return hash_equals($memorizzata, $password);
     }
     list(, $saltHex, $hash) = explode('$', $memorizzata);
@@ -377,4 +448,107 @@ function password_verifica(string $password, string $memorizzata): bool
     }
     $calcolato = hash('sha256', hex2bin($saltHex) . $password);
     return hash_equals(strtolower($hash), $calcolato);
+}
+
+// ---------------------------------------------------------------------------
+// Limite ai tentativi di accesso: dopo TENTATIVI_MAX password sbagliate in
+// TENTATIVI_FINESTRA secondi per lo stesso nome utente (o TENTATIVI_MAX_IP
+// dallo stesso indirizzo, piu' alto perche' in parrocchia piu' persone
+// escono su Internet con lo stesso indirizzo), l'accesso resta bloccato fino
+// allo scadere della finestra. I
+// conteggi stanno in un file di app/sessioni (non raggiungibile dal browser),
+// cosi' non serve nessuna tabella nel database.
+// ---------------------------------------------------------------------------
+
+const TENTATIVI_MAX = 5;
+const TENTATIVI_MAX_IP = 20;
+const TENTATIVI_FINESTRA = 15 * 60;
+
+function tentativi_file(): string
+{
+    return dirname(__DIR__) . '/app/sessioni/tentativi_accesso.json';
+}
+
+/** @return string[] chiavi (nome utente, indirizzo) da contare */
+function tentativi_chiavi(string $nome): array
+{
+    return [
+        'u:' . hash('sha256', mb_strtolower(trim($nome), 'UTF-8')),
+        'ip:' . hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? '')),
+    ];
+}
+
+/**
+ * Apre il file dei tentativi, passa i dati (gia' ripuliti dai vecchi) a $f e
+ * salva quello che $f restituisce. Se il file non e' utilizzabile il limite
+ * non si applica (meglio che bloccare tutti gli accessi).
+ */
+function tentativi_aggiorna(callable $f)
+{
+    $file = tentativi_file();
+    $h = @fopen($file, 'c+');
+    if ($h === false) {
+        error_log('Parrocchia3web: impossibile usare ' . $file);
+        $f([]);
+        return;
+    }
+    try {
+        flock($h, LOCK_EX);
+        $dati = json_decode((string)stream_get_contents($h), true);
+        $dati = is_array($dati) ? $dati : [];
+        $limite = time() - TENTATIVI_FINESTRA;
+        foreach ($dati as $k => $ore) {
+            $dati[$k] = array_values(array_filter((array)$ore, function ($t) use ($limite) {
+                return (int)$t > $limite;
+            }));
+            if (!$dati[$k]) {
+                unset($dati[$k]);
+            }
+        }
+        $nuovi = $f($dati);
+        ftruncate($h, 0);
+        rewind($h);
+        fwrite($h, json_encode($nuovi));
+        fflush($h);
+    } finally {
+        flock($h, LOCK_UN);
+        fclose($h);
+    }
+}
+
+/** Minuti di attesa se l'accesso e' bloccato, altrimenti 0. */
+function tentativi_attesa(string $nome): int
+{
+    $attesa = 0;
+    tentativi_aggiorna(function (array $dati) use ($nome, &$attesa) {
+        foreach (tentativi_chiavi($nome) as $k) {
+            $ore = $dati[$k] ?? [];
+            $max = strpos($k, 'ip:') === 0 ? TENTATIVI_MAX_IP : TENTATIVI_MAX;
+            if (count($ore) >= $max) {
+                $sblocco = min($ore) + TENTATIVI_FINESTRA;
+                $attesa = max($attesa, (int)ceil(($sblocco - time()) / 60));
+            }
+        }
+        return $dati;
+    });
+    return $attesa;
+}
+
+function tentativi_fallito(string $nome)
+{
+    tentativi_aggiorna(function (array $dati) use ($nome) {
+        foreach (tentativi_chiavi($nome) as $k) {
+            $dati[$k][] = time();
+        }
+        return $dati;
+    });
+}
+
+/** Accesso riuscito: si azzera il conteggio del nome utente. */
+function tentativi_azzera(string $nome)
+{
+    tentativi_aggiorna(function (array $dati) use ($nome) {
+        unset($dati[tentativi_chiavi($nome)[0]]);
+        return $dati;
+    });
 }

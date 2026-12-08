@@ -7,7 +7,6 @@
 
 declare(strict_types=1);
 
-const BEERCSS = 'https://cdn.jsdelivr.net/npm/beercss@3.13.3/dist/cdn/beer.min.css';
 
 /** Voci della barra laterale. Societa' e Utenti solo per l'amministratore. */
 function voci_menu(): array
@@ -23,6 +22,7 @@ function voci_menu(): array
     if (amministratore()) {
         $v[] = ['p' => 'societa', 'titolo' => "Societa'", 'icona' => 'church', 'sezione' => 'ANAGRAFICHE'];
         $v[] = ['p' => 'utenti', 'titolo' => 'Utenti', 'icona' => 'group'];
+        $v[] = ['p' => 'registro', 'titolo' => 'Registro modifiche', 'icona' => 'history'];
     }
     $v[] = ['p' => 'impostazioni', 'titolo' => 'Impostazioni', 'icona' => 'settings', 'sezione' => 'SISTEMA'];
     return $v;
@@ -43,10 +43,10 @@ function testa_html(string $titolo): string
         . '<meta name="robots" content="noindex, nofollow">'
         . '<title>' . h($titolo) . ' - Gestione Parrocchia</title>'
         . '<link rel="icon" type="image/png" href="assets/favicon.png">'
-        . '<link rel="preconnect" href="https://fonts.googleapis.com">'
-        . '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-        . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap">'
-        . '<link rel="stylesheet" href="' . BEERCSS . '">'
+        // BeerCSS 3.13.3 e Roboto sono sul sito (assets/vendor): nessuna
+        // richiesta a CDN o a Google Fonts.
+        . '<link rel="stylesheet" href="' . h(asset('vendor/roboto/roboto.css')) . '">'
+        . '<link rel="stylesheet" href="' . h(asset('vendor/beercss/beer.min.css')) . '">'
         . '<link rel="stylesheet" href="' . h(asset('app.css')) . '">'
         . '<script defer src="' . h(asset('app.js')) . '"></script>'
         . '</head>';
@@ -90,7 +90,8 @@ function pagina_inizio(string $titolo, string $attiva)
     $nome = (string)($_SESSION['nome'] ?? '');
     $iniziale = $nome === '' ? '?' : mb_strtoupper(mb_substr($nome, 0, 1));
 
-    echo testa_html($titolo), '<body>', script_preferenze();
+    $classiBody = sola_lettura() ? ' class="sola-lettura"' : '';
+    echo testa_html($titolo), '<body', $classiBody, '>', script_preferenze();
     echo '<div class="shell"><aside class="sidebar">';
 
     // --- intestazione ------------------------------------------------------
@@ -149,6 +150,25 @@ function pagina_inizio(string $titolo, string $attiva)
         . '</div>';
 
     echo '</aside><main class="contenuto">';
+
+    // Avvisi fissi in cima alla pagina.
+    $avvisi = [];
+    try {
+        if (azione('esercizio.chiuso')) {
+            $avvisi[] = ['lock', 'Esercizio ' . anno_corrente() . " chiuso: i dati si possono consultare ma non modificare."];
+        }
+    } catch (Throwable $e) {
+        // Nessun avviso se non si riesce a saperlo.
+    }
+    if (sola_lettura()) {
+        $avvisi[] = ['visibility', 'Utente in sola lettura: i dati si possono consultare ma non modificare.'];
+    }
+    if (!empty($_SESSION['senza_password'])) {
+        $avvisi[] = ['warning', "Il tuo utente non ha una password: chiedi all'amministratore di impostarne una."];
+    }
+    foreach ($avvisi as [$icona, $testo]) {
+        echo '<div class="avviso-fisso"><i>', h($icona), '</i><span>', h($testo), '</span></div>';
+    }
 }
 
 /** Chiude la pagina: dialogo di conferma, messaggi, script. */

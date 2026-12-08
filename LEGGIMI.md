@@ -14,8 +14,9 @@ Browser  →  HTTPS  →  index.php (PHP, sessione con cookie)  →  MySQL
 | Piano dei conti | filtri "solo visibili" e per tipo, ricerca, rientri per livello, CRUD con controllo dei movimenti collegati |
 | Centri di costo | ricalcolo dei totali sul periodo, CRUD |
 | Bilancio | per centro di costo, per conto, controlli (anomalie) |
-| Società, Utenti | solo amministratore (utente con ID 1) |
-| Impostazioni | esercizio attivo, nuovo esercizio (copia anagrafiche e riporti), ricalcolo totali, tabelle |
+| Società, Utenti | solo amministratore: ruolo di ogni utente (amministratore, utente, sola lettura), cifratura delle password in chiaro |
+| Registro modifiche | solo amministratore: chi ha inserito, modificato o eliminato cosa e quando, accessi riusciti e falliti, CSV, stampa |
+| Impostazioni | esercizio attivo, nuovo esercizio (copia anagrafiche e riporti), chiusura/riapertura dell'esercizio, ricalcolo totali, tabelle; per l'amministratore aggiornamento del database e backup |
 
 Tema chiaro/scuro e menu compresso vengono ricordati dal browser; anno e
 mese di lavoro restano per il prossimo accesso.
@@ -37,12 +38,16 @@ www/                     ← contenuto da caricare nella cartella del sito
   index.php              unico punto di ingresso (?p=pagina)
   .htaccess              HTTPS obbligatorio, niente elenco cartelle
   assets/                app.css, app.js, stampa.css, icone
+    vendor/              BeerCSS e font Roboto (niente CDN né Google Fonts)
   app/                   NON raggiungibile dal browser (app/.htaccess)
     config.esempio.php   modello della configurazione
     core.php             avvio, sessione, periodo, utilità
     comune.php           database, permessi, password (formato sha256 dell'app desktop)
     ui.php, report.php   componenti grafici, stampa e CSV
-    azioni/              tutto l'SQL: le stesse azioni dell'API Flutter, invariate
+    azioni/              tutto l'SQL: le stesse azioni dell'API Flutter, più
+                         sistema.php (aggiornamento database, registro, backup)
+    sql/                 script per phpMyAdmin (alternativa al pulsante
+                         "Aggiorna database")
     pagine/              una pagina per voce di menu
     sessioni/            file di sessione (creata da sola)
 ```
@@ -77,12 +82,39 @@ Requisiti: PHP 7.4 o successivo (consigliato 8.2/8.3), estensione `pdo_mysql`
 6. Aprire `https://dominio.it/` (o la sottocartella) e accedere con un utente
    esistente. Se manca l'esercizio dell'anno, il programma propone di crearlo.
 
+### Dopo l'aggiornamento del 08/12/2026
+
+Entrare come amministratore, andare in *Impostazioni → Database*, scaricare
+il **backup** e poi premere **Aggiorna database**: aggiunge la colonna
+`utenti.RUOLO` e le tabelle `registro` ed `esercizi_chiusi`, senza toccare i
+dati. Finché non lo si fa il programma funziona come prima (amministratore
+solo l'utente con ID 1, niente registro, niente esercizi chiusi). In
+alternativa si può eseguire `app/sql/2026-12-08_ruoli_registro_chiusure.sql`
+da phpMyAdmin.
+
+Altre novità:
+- dopo 5 password sbagliate in 15 minuti per lo stesso utente (o 20 dallo stesso indirizzo)
+  l'accesso resta bloccato per 15 minuti; i conteggi sono in
+  `app/sessioni/tentativi_accesso.json`;
+- le nuove password devono avere almeno 8 caratteri; *Utenti → Cifra
+  password in chiaro* cifra quelle rimaste in chiaro;
+- `'password_moderne' => true` in `app/config.php` attiva il formato bcrypt
+  (più sicuro; l'app desktop non lo sa leggere). Senza questa riga resta il
+  vecchio formato SHA-256: **aggiungerla anche nel `config.php` su Aruba**;
+- un esercizio chiuso da *Impostazioni* non si può più modificare finché
+  l'amministratore non lo riapre;
+- una società si può eliminare solo se non ha utenti né esercizi, e il
+  prefisso non si può cambiare se esistono già i suoi esercizi.
+
 ### Se qualcosa non va
 
 - *"Configurazione mancante"*: `app/config.php` non c'è o non è nella
   cartella `app`.
-- *"Errore del database: SQLSTATE[HY000] [1045]..."*: utente o password del
-  database sbagliati; *[2002]*: indirizzo del server MySQL sbagliato.
+- *"Accesso al database rifiutato"*: utente o password del database
+  sbagliati in `app/config.php`; *"Database non raggiungibile"*: indirizzo
+  del server MySQL sbagliato.
+- Altri errori del database: il messaggio completo è nel log degli errori
+  del server; per vederlo a video mettere temporaneamente `'debug' => true`.
 - *"Tabella movimenti_rapidi mancante"*: eseguire una volta
   `sql/2026-11-11_movimenti_rapidi.sql` da phpMyAdmin (togliere la riga
   `USE parrocchie;` se il database su Aruba ha un altro nome).

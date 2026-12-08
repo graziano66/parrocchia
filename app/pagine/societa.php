@@ -93,7 +93,7 @@ if ($errore !== null) {
         'azioni' => function ($s) {
             return pulsante_riga('edit', 'Modifica', ['data-apri' => 'dlg-societa', 'data-modo' => 'modifica'])
                 . pulsante_elimina(
-                    'Eliminare "' . $s['DESCRIZIONE'] . "\"?\nLe tabelle contabili con prefisso \"" . $s['PREFISSO'] . '" NON vengono cancellate.',
+                    'Eliminare "' . $s['DESCRIZIONE'] . '"? Si puo\' solo se non ha utenti ne\' esercizi.',
                     ['id' => (int)$s['ID']]
                 );
         },

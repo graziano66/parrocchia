@@ -44,8 +44,19 @@ return [
         $nome = trim($par->obbligatorio('nome'));
         $password = $par->testo('password', '');
 
+        $attesa = tentativi_attesa($nome);
+        if ($attesa > 0) {
+            registro_scrivi($ctx, 'auth.bloccato', ['nome' => $nome], $nome);
+            throw new ApiErrore(
+                "Troppi tentativi di accesso sbagliati: riprovare fra $attesa "
+                . ($attesa === 1 ? 'minuto.' : 'minuti.'),
+                429
+            );
+        }
+
+        $ruolo = $ctx->colonnaEsiste('utenti', 'RUOLO') ? 'u.RUOLO' : 'NULL AS RUOLO';
         $r = $ctx->riga(
-            'SELECT u.ID, u.IDSOCIETA, u.NOME, u.PASSWORD, '
+            "SELECT u.ID, u.IDSOCIETA, u.NOME, u.PASSWORD, $ruolo, "
             . 's.DESCRIZIONE AS SOCIETA, s.PREFISSO '
             . 'FROM utenti u LEFT JOIN societa s ON s.ID = u.IDSOCIETA '
             . 'WHERE u.NOME = :n LIMIT 1',
@@ -54,12 +65,16 @@ return [
         // Stesso messaggio per utente inesistente e password errata: non si
         // rivela a chi prova da fuori quali nomi utente esistono.
         if ($r === null || !password_verifica($password, (string)$r['PASSWORD'])) {
+            tentativi_fallito($nome);
+            registro_scrivi($ctx, 'auth.fallito', ['nome' => $nome], $nome);
             usleep(400000); // rallenta i tentativi a raffica
             throw new ApiErrore('Utente o password errati.', 401);
         }
+        tentativi_azzera($nome);
 
-        // Migrazione trasparente delle vecchie password in chiaro.
-        if (!password_e_cifrata((string)$r['PASSWORD']) && colonna_password_pronta($ctx)) {
+        // Password in chiaro (o nel formato vecchio, se si usano quelle
+        // moderne): si riscrive cifrata adesso che la si conosce.
+        if ($password !== '' && password_da_aggiornare((string)$r['PASSWORD']) && colonna_password_pronta($ctx)) {
             try {
                 $ctx->esegui(
                     'UPDATE utenti SET PASSWORD = :p WHERE ID = :id',
@@ -81,7 +96,14 @@ return [
             'societa' => (string)$r['SOCIETA'],
             'prefisso' => valida_prefisso((string)$r['PREFISSO']),
         ];
+        if (isset(RUOLI[(string)$r['RUOLO']])) {
+            $sessione['ruolo'] = (string)$r['RUOLO'];
+        }
+        if ((string)$r['PASSWORD'] === '') {
+            $sessione['senza_password'] = 1;
+        }
         $token = $ctx->nuovaSessione($sessione);
+        registro_scrivi($ctx, 'auth.login');
         return ['token' => $token] + descrivi_sessione($sessione);
     },
 

@@ -17,6 +17,18 @@ function movimento_dal_post(): array
     if (!importo_valido($importo)) {
         throw new ApiErrore('Importo non valido.');
     }
+    if (parse_importo($importo) <= 0) {
+        throw new ApiErrore("L'importo deve essere maggiore di zero.");
+    }
+    // Una data sbagliata non diventa piu' "oggi" in silenzio: il movimento
+    // finirebbe in un giorno (o in un esercizio) diverso da quello voluto.
+    $data = valida_data((string)($_POST['data'] ?? ''));
+    if ($data === null) {
+        throw new ApiErrore('Indicare una data valida.');
+    }
+    if ((int)substr($data, 0, 4) !== anno_corrente()) {
+        throw new ApiErrore("La data deve essere dentro l'esercizio " . anno_corrente() . '.');
+    }
     $descrizione = post_obbligatorio('descrizione', 'Indicare una descrizione.');
     $dare = trim((string)($_POST['dare'] ?? ''));
     $avere = trim((string)($_POST['avere'] ?? ''));
@@ -28,7 +40,7 @@ function movimento_dal_post(): array
     }
     return [
         'idCapitolo' => (int)($_POST['idCapitolo'] ?? 0),
-        'data' => valida_data((string)($_POST['data'] ?? '')) ?? date('Y-m-d'),
+        'data' => $data,
         'dare' => $dare,
         'avere' => $avere,
         'descrizione' => mb_substr($descrizione, 0, 120),
@@ -37,6 +49,20 @@ function movimento_dal_post(): array
         // conserva il valore del record, per i nuovi movimenti vale 0.
         'commerciale' => (int)($_POST['commerciale'] ?? 0),
     ];
+}
+
+/**
+ * Data proposta per un nuovo movimento: oggi se cade nell'esercizio aperto,
+ * altrimenti il 31/12 (esercizio passato) o il 1/1 (esercizio futuro).
+ */
+function data_proposta(): string
+{
+    $anno = anno_corrente();
+    $oggi = (int)date('Y');
+    if ($oggi === $anno) {
+        return date('Y-m-d');
+    }
+    return sprintf($oggi > $anno ? '%04d-12-31' : '%04d-01-01', $anno);
 }
 
 gestisci_post([
@@ -393,7 +419,10 @@ echo '<dialog id="dlg-mov" class="dlg dlg-largo" data-movimento>',
     campo_testo('importo', 'Importo (EUR)', '', ['class' => 'destra', 'inputmode' => 'decimal', 'maxlength' => '20'], 'stretto'),
     campo_testo('descrizione', 'Descrizione', '', ['maxlength' => '120'], 'largo'),
     '</div><div class="riga-campi">',
-    campo_data('data', 'Data', date('Y-m-d'), [], 'stretto'),
+    campo_data('data', 'Data', data_proposta(), [
+        'min' => sprintf('%04d-01-01', anno_corrente()),
+        'max' => sprintf('%04d-12-31', anno_corrente()),
+    ], 'stretto'),
     campo_select('idCapitolo', 'Centro di costo', $opzCapDlg, '', [], 'largo'),
     '</div><div class="riga-campi">',
     campo_conto('dare', 'DARE  (conto addebitato)'),

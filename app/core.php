@@ -82,10 +82,28 @@ function collegato(): bool
     return !empty($_SESSION['utente_id']) && !empty($_SESSION['pronto']);
 }
 
-/** Solo l'utente con ID = 1 e' amministratore (come nell'app desktop). */
+/**
+ * Ruolo dell'utente collegato: 'admin', 'utente' o 'lettura' (vedi
+ * Contesto::ruolo). Senza la colonna utenti.RUOLO e' amministratore solo
+ * l'utente con ID 1, come nell'app desktop.
+ */
+function ruolo(): string
+{
+    if (!empty($_SESSION['ruolo'])) {
+        return (string)$_SESSION['ruolo'];
+    }
+    return (int)($_SESSION['utente_id'] ?? 0) === 1 ? 'admin' : 'utente';
+}
+
 function amministratore(): bool
 {
-    return (int)($_SESSION['utente_id'] ?? 0) === 1;
+    return ruolo() === 'admin';
+}
+
+/** Utente che puo' solo consultare (niente inserimenti, modifiche, eliminazioni). */
+function sola_lettura(): bool
+{
+    return ruolo() === 'lettura';
 }
 
 function esci(string $messaggio = '')
@@ -115,13 +133,28 @@ function ctx(): Contesto
     return $ctx;
 }
 
+/** Azioni che scrivono nel database (bloccate agli utenti in sola lettura). */
+function azione_di_scrittura(string $nome): bool
+{
+    return (bool)preg_match(
+        '/\.(inserisci|aggiorna|elimina|crea|cambiaPassword|aggiornaTotaliCapitoli|chiudi|riapri|cifraPasswordInChiaro|aggiornaDatabase)$/',
+        $nome
+    );
+}
+
+/** Azioni che scrivono nelle tabelle dell'esercizio (bloccate se e' chiuso). */
+function azione_sull_esercizio(string $nome): bool
+{
+    return azione_di_scrittura($nome)
+        && (bool)preg_match('/^(conti|capitoli|movimenti|saldi|bilancio)\./', $nome);
+}
+
 /**
- * Esegue un'azione di app/azioni/ (es. "movimenti.elenco"): stesse funzioni,
- * stesso SQL e stessi controlli dei permessi dell'API della versione Flutter.
+ * Carica (una volta sola) i file di app/azioni/, con le loro funzioni.
  *
- * @return mixed
+ * @return array<string, callable>
  */
-function azione(string $nome, array $parametri = [])
+function azioni_registrate(): array
 {
     static $azioni = null;
     if ($azioni === null) {
@@ -130,28 +163,114 @@ function azione(string $nome, array $parametri = [])
             require APP . '/azioni/anagrafiche.php',
             require APP . '/azioni/esercizio.php',
             require APP . '/azioni/contabilita.php',
-            require APP . '/azioni/riepiloghi.php'
+            require APP . '/azioni/riepiloghi.php',
+            require APP . '/azioni/sistema.php'
         );
     }
+    return $azioni;
+}
+
+/**
+ * Esegue un'azione di app/azioni/ (es. "movimenti.elenco"): stesse funzioni,
+ * stesso SQL e stessi controlli dei permessi dell'API della versione Flutter.
+ * Qui si aggiungono i controlli comuni (sola lettura, esercizio chiuso) e la
+ * scrittura del registro delle modifiche.
+ *
+ * @return mixed
+ */
+function azione(string $nome, array $parametri = [])
+{
+    $azioni = azioni_registrate();
     if (!isset($azioni[$nome])) {
         throw new ApiErrore("Azione sconosciuta: $nome", 500);
     }
-    return $azioni[$nome](ctx(), new Parametri($parametri));
+    $ctx = ctx();
+    $scrittura = azione_di_scrittura($nome);
+    if ($scrittura) {
+        if ($ctx->ruolo() === 'lettura' && $nome !== 'utenti.cambiaPassword') {
+            throw new ApiErrore('Utente in sola lettura: operazione non consentita.', 403);
+        }
+        if (azione_sull_esercizio($nome) && esercizio_chiuso($ctx, $ctx->prefissoSocieta(), $ctx->anno())) {
+            throw new ApiErrore(
+                'L\'esercizio ' . $ctx->anno() . " e' chiuso: per modificarlo l'amministratore deve riaprirlo da Impostazioni.",
+                403
+            );
+        }
+    }
+    $prima = null;
+    if (in_array($nome, ['movimenti.aggiorna', 'movimenti.elimina'], true) && isset($parametri['id'])) {
+        try {
+            $prima = $azioni['movimenti.perId']($ctx, new Parametri(['id' => $parametri['id']]));
+        } catch (Throwable $e) {
+            $prima = null;
+        }
+    }
+    $esito = $azioni[$nome]($ctx, new Parametri($parametri));
+    if ($scrittura) {
+        $dettagli = array_diff_key($parametri, array_flip(['password', 'nuovaPassword']));
+        if (is_array($prima)) {
+            $dettagli['prima'] = array_intersect_key(
+                $prima,
+                array_flip(['DATA', 'DESCRIZIONE', 'IMPORTO', 'DARE', 'AVERE', 'IDCAPITOLO'])
+            );
+        }
+        if (is_int($esito) && preg_match('/\.inserisci$/', $nome)) {
+            $dettagli['nuovoId'] = $esito;
+        }
+        registro_scrivi($ctx, $nome, $dettagli);
+    }
+    return $esito;
 }
 
-/** Testo da mostrare all'utente per un errore. */
+/**
+ * Testo da mostrare all'utente per un errore. I messaggi grezzi del database
+ * (con nomi di tabelle e SQL) vanno solo nel log degli errori del server,
+ * oppure a video con 'debug' => true in config.php.
+ */
 function messaggio_errore(Throwable $e): string
 {
     if ($e instanceof ApiErrore) {
         return $e->getMessage();
     }
-    if ($e instanceof PDOException) {
-        // I messaggi del database (vincoli, chiavi duplicate...) servono
-        // all'utente per capire perche' l'operazione non e' riuscita.
-        return 'Errore del database: ' . $e->getMessage();
-    }
     error_log('Parrocchia3web: ' . $e);
+    if ($e instanceof PDOException) {
+        if (!empty($GLOBALS['CONFIG']['debug'])) {
+            return 'Errore del database: ' . $e->getMessage();
+        }
+        return messaggio_errore_db($e);
+    }
     return 'Errore interno del server.';
+}
+
+/** Messaggio comprensibile per i casi piu' comuni di errore MySQL. */
+function messaggio_errore_db(PDOException $e): string
+{
+    $codice = (int)($e->errorInfo[1] ?? 0);
+    if ($codice === 0 && is_numeric($e->getCode())) {
+        $codice = (int)$e->getCode();
+    }
+    switch ($codice) {
+        case 1062:
+            return 'Esiste gia\' un elemento con lo stesso codice.';
+        case 1451:
+            return 'Impossibile eliminare o modificare: ci sono altri dati collegati.';
+        case 1452:
+            return 'Riferimento non valido: il conto o il centro di costo indicato non esiste.';
+        case 1406:
+            return 'Testo troppo lungo per il campo.';
+        case 1044:
+        case 1045:
+            return 'Accesso al database rifiutato: controllare utente e password in app/config.php.';
+        case 2002:
+        case 2005:
+            return 'Database non raggiungibile: controllare l\'indirizzo del server in app/config.php.';
+        case 1049:
+            return 'Database inesistente: controllare il nome del database in app/config.php.';
+        case 1142:
+        case 1227:
+            return 'L\'utente del database non ha i permessi per questa operazione.';
+    }
+    return 'Errore del database (codice ' . ($codice ?: '?') . '). I dettagli sono nel registro degli errori del server.';
 }
 
 /** Sessione sparita durante il lavoro: si torna al login. */

@@ -25,6 +25,7 @@ try {
 }
 require APP . '/ui.php';
 require APP . '/report.php';
+azioni_registrate();
 
 $pagina = (string)($_GET['p'] ?? '');
 
