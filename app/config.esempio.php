@@ -36,10 +36,10 @@ return [
     // completi del database nella pagina.
     'debug' => false,
 
-    // Formato delle password. false = compatibile con l'app desktop
-    // (SHA-256 con salt). true = formato moderno di PHP (bcrypt/argon2),
-    // piu' sicuro: da attivare SOLO se l'app desktop non usa piu' questo
-    // database, perche' non saprebbe leggere le password cambiate dal web.
-    // Le password vengono convertite al primo accesso di ciascun utente.
-    'password_moderne' => false,
+    // Formato delle password. true = formato moderno di PHP (bcrypt),
+    // molto piu' sicuro; le vecchie password vengono convertite al primo
+    // accesso di ciascun utente. false = compatibile con la vecchia app
+    // desktop (SHA-256 con salt), da usare solo se l'app desktop legge
+    // ancora questo database.
+    'password_moderne' => true,
 ];

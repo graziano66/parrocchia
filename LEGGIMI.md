@@ -99,7 +99,8 @@ Altre novità:
 - le nuove password devono avere almeno 8 caratteri; *Utenti → Cifra
   password in chiaro* cifra quelle rimaste in chiaro;
 - `'password_moderne' => true` in `app/config.php` attiva il formato bcrypt
-  (più sicuro) **solo se l'app desktop non usa più questo database**;
+  (più sicuro; l'app desktop non lo sa leggere). Senza questa riga resta il
+  vecchio formato SHA-256: **aggiungerla anche nel `config.php` su Aruba**;
 - un esercizio chiuso da *Impostazioni* non si può più modificare finché
   l'amministratore non lo riapre;
 - una società si può eliminare solo se non ha utenti né esercizi, e il
