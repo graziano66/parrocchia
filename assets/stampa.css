@@ -1,0 +1,94 @@
+/*
+ * Pagina di stampa: A4 verticale, stesse misure del PDF della versione
+ * Flutter (core/stampa.dart): margini 12 x 10 mm, testo 8,5 pt,
+ * intestazioni 7,8 pt, titolo 14 pt, righe alterne grigie.
+ */
+
+@page {
+  size: A4 portrait;
+  margin: 10mm 12mm 12mm;
+  @bottom-right {
+    content: "Pagina " counter(page) " di " counter(pages);
+    font: 7.8pt Roboto, Arial, sans-serif;
+    color: #616161;
+  }
+}
+
+* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+body {
+  margin: 0;
+  font-family: Roboto, Arial, sans-serif;
+  color: #000;
+  background: #e0e3e4;
+}
+
+.comandi {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: #006874;
+  color: #fff;
+  font-size: 14px;
+}
+.comandi-titolo { flex: 1; font-weight: 500; }
+.comandi button {
+  border: 0;
+  border-radius: 20px;
+  padding: 8px 18px;
+  font: 500 14px Roboto, Arial, sans-serif;
+  background: #fff;
+  color: #006874;
+  cursor: pointer;
+}
+.comandi button.secondario { background: transparent; color: #fff; border: 1px solid rgb(255 255 255 / .6); }
+
+.foglio {
+  box-sizing: border-box;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 16px auto;
+  padding: 10mm 12mm;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .25);
+}
+
+table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.5pt; }
+thead { display: table-header-group; }
+th, td { padding: 3.2pt 4pt; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.num { text-align: right; }
+th.intestazione {
+  padding: 0 0 5pt;
+  border-bottom: 1.2pt solid #424242;
+  font-weight: 400;
+}
+.titolo { font-size: 14pt; font-weight: 700; margin: 0 0 3pt; }
+.riga-int { font-size: 7.8pt; color: #616161; }
+tr.titoli th {
+  padding-top: 8pt;
+  font-size: 7.8pt;
+  font-weight: 700;
+  border-bottom: 1pt solid #424242;
+}
+tbody td { border-bottom: .3pt solid #bdbdbd; }
+tbody tr:nth-child(even) td { background: #f5f5f5; }
+tbody tr { break-inside: avoid; }
+tr.grassetto td { font-weight: 700; }
+
+.pie {
+  margin-top: 8pt;
+  padding-top: 4pt;
+  border-top: .8pt solid #424242;
+  font-size: 7.8pt;
+  font-weight: 700;
+}
+
+@media print {
+  body { background: none; }
+  .comandi { display: none; }
+  .foglio { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+}

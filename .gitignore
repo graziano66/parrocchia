@@ -1,0 +1,7 @@
+# Credenziali del database: mai nel repository (modello in app/config.esempio.php)
+app/config.php
+parrocchia3web_config.php
+
+# File di sessione
+app/sessioni/*
+!app/sessioni/.gitkeep
