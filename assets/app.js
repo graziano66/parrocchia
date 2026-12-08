@@ -683,9 +683,10 @@
         return campo(n).value;
       }));
     }
-    function oggi() {
-      var d = new Date();
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    // Data proposta dal server: oggi se cade nell'esercizio aperto,
+    // altrimenti il 31/12 (o il 1/1) di quell'esercizio.
+    function dataProposta() {
+      return campo('data').defaultValue;
     }
 
     dlg.addEventListener('apertura', function (e) {
@@ -700,7 +701,7 @@
         // disponibili e ammessi su quel lato). Il centro di costo parte
         // sempre dal numero 2 (se esiste, altrimenti dal primo).
         var u = ultimo || {};
-        campo('data').value = u.data || oggi();
+        campo('data').value = u.data || dataProposta();
         campo('idCapitolo').value = capitoli.indexOf(CAPITOLO_PREDEFINITO) >= 0 ? CAPITOLO_PREDEFINITO : (capitoli[0] || '');
         dare.imposta(dare.esiste(u.dare, ammessoDare) ? u.dare : '', lDare);
         avere.imposta(avere.esiste(u.avere, ammessoAvere) ? u.avere : '', lAvere);
@@ -741,6 +742,12 @@
       var imp = campo('importo');
       if (imp.value.trim() === '') { segnaErrore(imp, "Indicare l'importo"); errori = true; }
       else if (!importoValido(imp.value)) { segnaErrore(imp, 'Importo non valido'); errori = true; }
+      else if (Number(normalizzaImporto(imp.value)) <= 0) { segnaErrore(imp, "L'importo deve essere maggiore di zero"); errori = true; }
+      var dt = campo('data');
+      if (!dt.value) { segnaErrore(dt, 'Indicare una data valida'); errori = true; }
+      else if ((dt.min && dt.value < dt.min) || (dt.max && dt.value > dt.max)) {
+        segnaErrore(dt, "La data deve essere dentro l'esercizio " + dt.min.slice(0, 4)); errori = true;
+      }
       var des = campo('descrizione');
       if (des.value.trim() === '') { segnaErrore(des, 'Indicare una descrizione'); errori = true; }
       if (errori) { e.preventDefault(); return; }

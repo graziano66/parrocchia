@@ -24,16 +24,62 @@ LEFT JOIN $c cd ON cd.CONTO = m.DARE
 LEFT JOIN $c ca ON ca.CONTO = m.AVERE ";
 }
 
-/** Campi di un movimento in ingresso (inserimento/modifica). */
-function campi_movimento(Parametri $par): array
+/**
+ * Campi di un movimento in ingresso (inserimento/modifica), validati:
+ * data dentro l'anno dell'esercizio, importo positivo, DARE e AVERE diversi,
+ * conti esistenti e non di raggruppamento, centro di costo esistente.
+ */
+function campi_movimento(Contesto $ctx, Parametri $par): array
 {
+    $data = $par->data('data');
+    if ($data === null) {
+        throw new ApiErrore('Indicare una data valida.');
+    }
+    $anno = $ctx->anno();
+    if ((int)substr($data, 0, 4) !== $anno) {
+        throw new ApiErrore("La data deve essere dentro l'esercizio $anno.");
+    }
+
+    $importo = round((float)$par->numero('importo', 0.0), 2);
+    if ($importo <= 0) {
+        throw new ApiErrore("L'importo deve essere maggiore di zero.");
+    }
+
+    $dare = trim((string)$par->testo('dare', ''));
+    $avere = trim((string)$par->testo('avere', ''));
+    if ($dare === '' || $avere === '') {
+        throw new ApiErrore('Selezionare sia il conto DARE che il conto AVERE.');
+    }
+    if ($dare === $avere) {
+        throw new ApiErrore('DARE e AVERE non possono coincidere.');
+    }
+    $c = $ctx->tabella('conti');
+    $tipi = [];
+    foreach ($ctx->righe("SELECT CONTO, TIPOCONTO FROM $c WHERE CONTO IN (:d, :a)", ['d' => $dare, 'a' => $avere]) as $r) {
+        $tipi[(string)$r['CONTO']] = (int)$r['TIPOCONTO'];
+    }
+    foreach (['DARE' => $dare, 'AVERE' => $avere] as $lato => $conto) {
+        if (!isset($tipi[$conto])) {
+            throw new ApiErrore("Il conto $lato \"$conto\" non esiste nel piano dei conti.");
+        }
+        if ($tipi[$conto] === 10) {
+            throw new ApiErrore("Il conto $lato \"$conto\" e' un raggruppamento: scegliere un sottoconto.");
+        }
+    }
+
+    $cap = $par->intero('idCapitolo');
+    $k = $ctx->tabella('capitoli');
+    if ($cap === null || $ctx->scalare("SELECT COUNT(*) FROM $k WHERE ID = :id", ['id' => $cap]) == 0) {
+        throw new ApiErrore('Scegliere un centro di costo valido.');
+    }
+
     return [
-        'cap' => $par->intero('idCapitolo'),
-        'dt' => $par->data('data') ?? date('Y-m-d'),
-        'dare' => $par->testo('dare'),
-        'avere' => $par->testo('avere'),
+        'cap' => $cap,
+        'dt' => $data,
+        'dare' => $dare,
+        'avere' => $avere,
         'desc' => $par->testo('descrizione', ''),
-        'imp' => $par->numero('importo', 0.0),
+        'imp' => $importo,
         'comm' => $par->intero('commerciale', 0),
     ];
 }
@@ -202,13 +248,13 @@ return [
         return $ctx->inserisci(
             "INSERT INTO $m (IDCAPITOLO, DATA, DARE, AVERE, DESCRIZIONE, IMPORTO, COMMERCIALE) "
             . 'VALUES (:cap, :dt, :dare, :avere, :desc, :imp, :comm)',
-            campi_movimento($par)
+            campi_movimento($ctx, $par)
         );
     },
 
     'movimenti.aggiorna' => function (Contesto $ctx, Parametri $par): int {
         $m = $ctx->tabella('movimenti');
-        $p = campi_movimento($par);
+        $p = campi_movimento($ctx, $par);
         $p['id'] = $par->intero('id');
         return $ctx->esegui(
             "UPDATE $m SET IDCAPITOLO = :cap, DATA = :dt, DARE = :dare, AVERE = :avere, "
