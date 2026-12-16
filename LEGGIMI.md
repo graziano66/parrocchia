@@ -13,6 +13,7 @@ Browser  →  HTTPS  →  index.php (PHP, sessione con cookie)  →  MySQL
 | Riepilogo schede | i 6 riepiloghi (schede normali, per centro di costo, riepilogo centri, rendiconto Curia, Informatore, Opere caritative), CSV, stampa |
 | Piano dei conti | filtri "solo visibili" e per tipo, ricerca, rientri per livello, CRUD con controllo dei movimenti collegati |
 | Centri di costo | ricalcolo dei totali sul periodo, CRUD |
+| Movimenti rapidi | voci a destra nel dialogo della prima nota (etichetta, conto DARE, conto AVERE, ordine): nuovo / modifica / elimina, per la società attiva; si apre anche dalla matita accanto a "Movimenti rapidi" nel dialogo |
 | Bilancio | per centro di costo, per conto, controlli (anomalie) |
 | Società, Utenti | solo amministratore: ruolo di ogni utente (amministratore, utente, sola lettura), cifratura delle password in chiaro |
 | Registro modifiche | solo amministratore: chi ha inserito, modificato o eliminato cosa e quando, accessi riusciti e falliti, CSV, stampa |
@@ -115,9 +116,10 @@ Altre novità:
   del server MySQL sbagliato.
 - Altri errori del database: il messaggio completo è nel log degli errori
   del server; per vederlo a video mettere temporaneamente `'debug' => true`.
-- *"Tabella movimenti_rapidi mancante"*: eseguire una volta
-  `sql/2026-11-11_movimenti_rapidi.sql` da phpMyAdmin (togliere la riga
-  `USE parrocchie;` se il database su Aruba ha un altro nome).
+- *"Tabella movimenti_rapidi mancante"*: l'amministratore esegue
+  *Impostazioni → Aggiorna database* (oppure, da phpMyAdmin,
+  `sql/2026-11-11_movimenti_rapidi.sql`, togliendo la riga `USE parrocchie;`
+  se il database su Aruba ha un altro nome).
 - Pagina bianca: mettere `'debug' => true` in `app/config.php` per vedere
   l'errore, poi rimetterlo a `false`.
 - Sessione che scade dopo pochi minuti: verificare che `app/sessioni` sia
