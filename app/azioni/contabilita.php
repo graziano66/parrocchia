@@ -95,6 +95,71 @@ function campi_conto(Parametri $par): array
     ];
 }
 
+/** La tabella movimenti_rapidi si crea da Impostazioni > Aggiorna database. */
+function richiedi_movimenti_rapidi(Contesto $ctx)
+{
+    if (!$ctx->tabellaEsiste('movimenti_rapidi')) {
+        throw new ApiErrore(
+            "Tabella movimenti_rapidi mancante: l'amministratore deve eseguire "
+            . 'Impostazioni > Aggiorna database.'
+        );
+    }
+}
+
+/** Lunghezza massima di movimenti_rapidi.ETICHETTA (dalla struttura della tabella). */
+function lunghezza_etichetta_rapida(Contesto $ctx): int
+{
+    static $n = null;
+    if ($n === null) {
+        $n = (int)$ctx->scalare(
+            'SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS '
+            . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'movimenti_rapidi' AND COLUMN_NAME = 'ETICHETTA'"
+        );
+        if ($n <= 0) {
+            $n = 60;
+        }
+    }
+    return $n;
+}
+
+/**
+ * Campi di una voce di "Movimenti rapidi", controllati come un movimento:
+ * etichetta obbligatoria, DARE e AVERE indicati, diversi ed esistenti nel
+ * piano dei conti dell'esercizio aperto. ORDINE null = non indicato.
+ */
+function campi_movimento_rapido(Contesto $ctx, Parametri $par): array
+{
+    $etichetta = trim($par->testo('etichetta', ''));
+    if ($etichetta === '') {
+        throw new ApiErrore("L'etichetta e' obbligatoria.");
+    }
+    $max = lunghezza_etichetta_rapida($ctx);
+    if (mb_strlen($etichetta) > $max) {
+        throw new ApiErrore("L'etichetta puo' avere al massimo $max caratteri.");
+    }
+    $dare = trim($par->testo('dare', ''));
+    $avere = trim($par->testo('avere', ''));
+    if ($dare === '' || $avere === '') {
+        throw new ApiErrore('Selezionare sia il conto DARE che il conto AVERE.');
+    }
+    if ($dare === $avere) {
+        throw new ApiErrore('DARE e AVERE non possono coincidere.');
+    }
+    $t = $ctx->tabella('conti');
+    foreach ([$dare, $avere] as $c) {
+        if ((int)$ctx->scalare("SELECT COUNT(*) FROM $t WHERE CONTO = :c", ['c' => $c]) === 0) {
+            throw new ApiErrore("Il conto $c non esiste nel piano dei conti " . $ctx->anno() . '.');
+        }
+    }
+    return [
+        's' => (int)$ctx->sessione()['societa_id'],
+        'e' => $etichetta,
+        'd' => $dare,
+        'a' => $avere,
+        'o' => $par->intero('ordine'),
+    ];
+}
+
 function campi_capitolo(Parametri $par): array
 {
     return [
@@ -194,16 +259,52 @@ return [
     // --- movimenti rapidi -------------------------------------------------------
     /** Voci di "Movimenti rapidi" della societa' dell'utente (non dipendono dall'anno). */
     'movimentiRapidi.elenco' => function (Contesto $ctx, Parametri $par): array {
-        if (!$ctx->tabellaEsiste('movimenti_rapidi')) {
-            throw new ApiErrore(
-                'Tabella movimenti_rapidi mancante: eseguire lo script '
-                . 'sql/2026-11-11_movimenti_rapidi.sql.'
-            );
-        }
+        richiedi_movimenti_rapidi($ctx);
         return $ctx->righe(
-            'SELECT ID, ETICHETTA, DARE, AVERE FROM movimenti_rapidi '
+            'SELECT ID, ETICHETTA, DARE, AVERE, ORDINE FROM movimenti_rapidi '
             . 'WHERE IDSOCIETA = :s ORDER BY ORDINE, ID',
             ['s' => (int)$ctx->sessione()['societa_id']]
+        );
+    },
+
+    'movimentiRapidi.lunghezzaEtichetta' => function (Contesto $ctx, Parametri $par): int {
+        return lunghezza_etichetta_rapida($ctx);
+    },
+
+    'movimentiRapidi.inserisci' => function (Contesto $ctx, Parametri $par): int {
+        richiedi_movimenti_rapidi($ctx);
+        $p = campi_movimento_rapido($ctx, $par);
+        if ($p['o'] === null) {
+            // Senza ordine indicato la voce va in fondo all'elenco.
+            $p['o'] = (int)$ctx->scalare(
+                'SELECT COALESCE(MAX(ORDINE), 0) + 1 FROM movimenti_rapidi WHERE IDSOCIETA = :s',
+                ['s' => $p['s']]
+            );
+        }
+        return $ctx->inserisci(
+            'INSERT INTO movimenti_rapidi (IDSOCIETA, ETICHETTA, DARE, AVERE, ORDINE) VALUES (:s, :e, :d, :a, :o)',
+            $p
+        );
+    },
+
+    /** Si modificano solo le voci della societa' dell'utente. */
+    'movimentiRapidi.aggiorna' => function (Contesto $ctx, Parametri $par): int {
+        richiedi_movimenti_rapidi($ctx);
+        $p = campi_movimento_rapido($ctx, $par);
+        $p['id'] = (int)$par->intero('id');
+        $sql = 'UPDATE movimenti_rapidi SET ETICHETTA = :e, DARE = :d, AVERE = :a'
+            . ($p['o'] === null ? '' : ', ORDINE = :o') . ' WHERE ID = :id AND IDSOCIETA = :s';
+        if ($p['o'] === null) {
+            unset($p['o']);
+        }
+        return $ctx->esegui($sql, $p);
+    },
+
+    'movimentiRapidi.elimina' => function (Contesto $ctx, Parametri $par): int {
+        richiedi_movimenti_rapidi($ctx);
+        return $ctx->esegui(
+            'DELETE FROM movimenti_rapidi WHERE ID = :id AND IDSOCIETA = :s',
+            ['id' => (int)$par->intero('id'), 's' => (int)$ctx->sessione()['societa_id']]
         );
     },
 

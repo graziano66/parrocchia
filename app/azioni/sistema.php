@@ -3,7 +3,7 @@
  * Funzioni di sistema: aggiornamento del database, esercizi chiusi, registro
  * delle modifiche, backup.
  *
- * Le tabelle nuove (registro, esercizi_chiusi) e la colonna utenti.RUOLO si
+ * Le tabelle nuove (registro, esercizi_chiusi, movimenti_rapidi se manca) e la colonna utenti.RUOLO si
  * creano dalla pagina Impostazioni ("Aggiorna database") oppure con lo
  * script app/sql/2026-12-08_ruoli_registro_chiusure.sql. Finche' mancano il
  * programma funziona come prima: niente registro, niente esercizi chiusi,
@@ -38,6 +38,9 @@ function aggiornamenti_mancanti(Contesto $ctx): array
     if (!$ctx->tabellaEsiste('registro')) {
         $mancanti['Tabella registro (chi ha modificato cosa e quando)'] = [SQL_REGISTRO];
     }
+    if (!$ctx->tabellaEsiste('movimenti_rapidi')) {
+        $mancanti['Tabella movimenti_rapidi (voci rapide della prima nota)'] = [SQL_MOVIMENTI_RAPIDI];
+    }
     return $mancanti;
 }
 
@@ -61,6 +64,18 @@ const SQL_REGISTRO = "CREATE TABLE IF NOT EXISTS registro (
   INDIRIZZO varchar(45) DEFAULT NULL,
   PRIMARY KEY (ID),
   KEY IX_REGISTRO_DATA (DATA)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+/** Voci "Movimenti rapidi" per societa' (prima creata da sql/2026-11-11_movimenti_rapidi.sql). */
+const SQL_MOVIMENTI_RAPIDI = "CREATE TABLE IF NOT EXISTS movimenti_rapidi (
+  ID int(11) NOT NULL AUTO_INCREMENT,
+  IDSOCIETA int(11) NOT NULL,
+  ETICHETTA varchar(60) NOT NULL,
+  DARE varchar(20) NOT NULL,
+  AVERE varchar(20) NOT NULL,
+  ORDINE int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (ID),
+  KEY IX_MOVIMENTI_RAPIDI_SOCIETA (IDSOCIETA, ORDINE)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
 // ---------------------------------------------------------------------------

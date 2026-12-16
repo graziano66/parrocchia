@@ -654,6 +654,11 @@
     };
   }
 
+  // Convenzione: un'entrata ha il conto di entrata in AVERE, un'uscita il
+  // conto di uscita in DARE; i patrimoniali vanno su entrambi i lati.
+  function ammessoDare(c) { return c.t === 0 || c.t === -1; }
+  function ammessoAvere(c) { return c.t === 0 || c.t === 1; }
+
   // -------------------------------------------------------------------------
   // Dialogo movimento (Prima nota)
   // -------------------------------------------------------------------------
@@ -671,10 +676,6 @@
     var dare = new Combo($('[data-combo="dare"]', dlg), conti);
     var avere = new Combo($('[data-combo="avere"]', dlg), conti);
 
-    // Convenzione: un'entrata ha il conto di entrata in AVERE, un'uscita il
-    // conto di uscita in DARE; i patrimoniali vanno su entrambi i lati.
-    function ammessoDare(c) { return c.t === 0 || c.t === -1; }
-    function ammessoAvere(c) { return c.t === 0 || c.t === 1; }
     var inserimento = true;
     var iniziale = '';
 
@@ -765,6 +766,47 @@
   }
 
   // -------------------------------------------------------------------------
+  // Dialogo movimento rapido (pagina Movimenti rapidi)
+  // -------------------------------------------------------------------------
+
+  function initRapido() {
+    var dlg = $('#dlg-rapido');
+    if (!dlg) return;
+    var form = $('form', dlg);
+    var conti = leggiJson('dati-conti') || [];
+    var dare = new Combo($('[data-combo="dare"]', dlg), conti);
+    var avere = new Combo($('[data-combo="avere"]', dlg), conti);
+    function campo(n) { return form.elements.namedItem(n); }
+
+    dlg.addEventListener('apertura', function (e) {
+      var dati = e.detail.dati || {};
+      // Stessi conti ammessi su ciascun lato del dialogo della prima nota.
+      dare.imposta(dati.dare || '', ammessoDare);
+      avere.imposta(dati.avere || '', ammessoAvere);
+    });
+    dlg.addEventListener('close', function () { dare.chiudi(); avere.chiudi(); });
+
+    form.addEventListener('submit', function (e) {
+      pulisciErrori(form);
+      var et = campo('etichetta');
+      var ord = campo('ordine');
+      var errori = false;
+      if (et.value.trim() === '') { segnaErrore(et, "Indicare l'etichetta"); errori = true; }
+      if (ord.value.trim() !== '' && !/^\d{1,6}$/.test(ord.value.trim())) { segnaErrore(ord, 'Numero intero'); errori = true; }
+      if (errori) { e.preventDefault(); return; }
+      if (!dare.valore() || !avere.valore()) {
+        e.preventDefault();
+        avviso('Selezionare sia il conto DARE che il conto AVERE.', true);
+        return;
+      }
+      if (dare.valore() === avere.valore()) {
+        e.preventDefault();
+        avviso('DARE e AVERE non possono coincidere.', true);
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
   // Avvio
   // -------------------------------------------------------------------------
 
@@ -775,6 +817,7 @@
     initInvioAutomatico();
     initDialoghi();
     initMovimento();
+    initRapido();
     var flash = leggiJson('dati-flash') || [];
     if (flash.length) {
       var errore = flash.some(function (f) { return f.errore; });

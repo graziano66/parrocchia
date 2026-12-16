@@ -17,6 +17,7 @@ function voci_menu(): array
         ['p' => 'riepilogo', 'titolo' => 'Riepilogo schede', 'icona' => 'summarize'],
         ['p' => 'conti', 'titolo' => 'Piano dei conti', 'icona' => 'account_tree'],
         ['p' => 'capitoli', 'titolo' => 'Centri di costo', 'icona' => 'folder_open'],
+        ['p' => 'rapidi', 'titolo' => 'Movimenti rapidi', 'icona' => 'bolt'],
         ['p' => 'bilancio', 'titolo' => 'Bilancio', 'icona' => 'pie_chart'],
     ];
     if (amministratore()) {
@@ -276,6 +277,16 @@ function campo_data(string $nome, string $etichetta, $valore, array $attr = [], 
     $attr += ['type' => 'date', 'name' => $nome, 'value' => (string)($valore ?? '')];
     return '<div class="field label border campo-data ' . h($classi) . '"><input' . attributi($attr) . '>'
         . '<label class="active">' . h($etichetta) . '</label></div>';
+}
+
+/** Campo conto con ricerca su codice e descrizione (gestito da Combo in app.js). */
+function campo_conto(string $nome, string $etichetta): string
+{
+    return '<div class="field label prefix border combo" data-combo="' . h($nome) . '">'
+        . '<i>search</i><input type="text" placeholder=" " autocomplete="off" data-combo-testo>'
+        . '<label>' . h($etichetta) . '</label>'
+        . '<input type="hidden" name="' . h($nome) . '" data-combo-valore>'
+        . '<div class="combo-menu" hidden></div></div>';
 }
 
 /** @param array $opzioni valore => testo */

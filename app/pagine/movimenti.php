@@ -397,16 +397,6 @@ if ($errore !== null) {
 // Dialogo inserimento / modifica movimento
 // ---------------------------------------------------------------------------
 
-/** Campo conto con ricerca su codice e descrizione. */
-function campo_conto(string $nome, string $etichetta): string
-{
-    return '<div class="field label prefix border combo" data-combo="' . h($nome) . '">'
-        . '<i>search</i><input type="text" placeholder=" " autocomplete="off" data-combo-testo>'
-        . '<label>' . h($etichetta) . '</label>'
-        . '<input type="hidden" name="' . h($nome) . '" data-combo-valore>'
-        . '<div class="combo-menu" hidden></div></div>';
-}
-
 $opzCapDlg = $descrCapitolo;
 echo '<dialog id="dlg-mov" class="dlg dlg-largo" data-movimento>',
     '<form method="post" novalidate>', csrf_campo(),
@@ -428,7 +418,8 @@ echo '<dialog id="dlg-mov" class="dlg dlg-largo" data-movimento>',
     campo_conto('dare', 'DARE  (conto addebitato)'),
     campo_conto('avere', 'AVERE  (conto accreditato)'),
     '</div><div class="dlg-errore" data-errore hidden></div>',
-    '</div><div class="mov-rapidi"><div class="rapidi-titolo">Movimenti rapidi</div>';
+    '</div><div class="mov-rapidi"><div class="rapidi-titolo"><span>Movimenti rapidi</span>',
+    '<a class="rapidi-modifica" href="', h(url('rapidi')), '" title="Modifica i movimenti rapidi"><i>edit</i></a></div>';
 if ($erroreRapidi !== null) {
     echo '<p class="tenue piccolo">', h($erroreRapidi), '</p>';
 } elseif (!$rapidi) {
